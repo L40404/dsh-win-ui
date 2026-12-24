@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="Windows UI automation">
+  <g fill="none" stroke="#3d6df2" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="5.5" y="6" width="25" height="19.5" rx="4"/>
+    <path d="M5.5 12.4h25"/>
+  </g>
+  <circle cx="10.4" cy="9.2" r="1.05" fill="#3d6df2"/>
+  <path d="M20.4 18.9 29.8 23.1 25.3 24.7 23.6 29.6Z" fill="#3d6df2"/>
+</svg>

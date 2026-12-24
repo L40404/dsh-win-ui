@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>dsh-win-ui · 3D 交互导图</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #050a14; color: #e2e8f0;
+    font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; }
+  canvas#stage { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
+  canvas#stage.dragging { cursor: grabbing; }
+  header { position: fixed; left: 26px; top: 20px; pointer-events: none; user-select: none; }
+  header h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: .3px; }
+  header h1 span { color: #7dd3fc; }
+  header .sub { margin-top: 6px; font-size: 12px; color: #94a3b8; }
+  .toolbar { position: fixed; right: 24px; top: 20px; display: flex; gap: 8px; }
+  .toolbar button { background: rgba(30,41,59,.82); color: #cbd5e1; border: 1px solid #334155;
+    border-radius: 10px; padding: 8px 13px; font-size: 12.5px; cursor: pointer; font-family: inherit; }
+  .toolbar button:hover { background: #334155; color: #f8fafc; }
+  .legend { position: fixed; left: 26px; bottom: 16px; display: flex; gap: 14px; flex-wrap: wrap;
+    max-width: 62vw; font-size: 12px; color: #94a3b8; pointer-events: none; user-select: none; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+  .hint { position: fixed; left: 50%; transform: translateX(-50%); bottom: 16px; font-size: 12px;
+    color: #64748b; pointer-events: none; white-space: nowrap; }
+  #panel { position: fixed; right: 24px; top: 72px; width: 336px; max-height: calc(100vh - 110px);
+    overflow: auto; background: rgba(15,23,42,.92); border: 1px solid #1e293b; border-radius: 16px;
+    padding: 18px 18px 14px; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    display: none; box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  #panel.show { display: block; }
+  #panel .close { position: absolute; right: 10px; top: 8px; background: none; border: none;
+    color: #64748b; font-size: 20px; cursor: pointer; line-height: 1; padding: 4px 7px; }
+  #panel .close:hover { color: #f8fafc; }
+  #panel .grp { font-size: 12px; color: #94a3b8; }
+  #panel .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+  #panel h2 { margin: 8px 0 10px; font-size: 19px; line-height: 1.35; color: #f8fafc; }
+  #panel p { margin: 0 0 14px; font-size: 13.5px; line-height: 1.75; color: #cbd5e1; }
+  #panel h3 { margin: 0 0 8px; font-size: 12px; color: #64748b; font-weight: 400; letter-spacing: .5px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips button { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; border-radius: 999px;
+    padding: 4px 10px; font-size: 12px; cursor: pointer; font-family: inherit; }
+  .chips button:hover { background: #334155; color: #f8fafc; }
+</style>
+</head>
+<body>
+<canvas id="stage" aria-label="dsh-win-ui 三维交互导图"></canvas>
+<header>
+  <h1>dsh-win-ui <span>· 3D 交互导图</span></h1>
+  <div class="sub">Windows 界面自动化 · UI Automation 控件树 + Win32 真实输入 / 窗口消息</div>
+</header>
+<div class="toolbar">
+  <button id="btnAuto" title="空格键切换">⏸ 暂停旋转</button>
+  <button id="btnReset" title="R 键重置">重置视角</button>
+</div>
+<div class="legend" id="legend"></div>
+<div class="hint">拖拽旋转 · 滚轮缩放 · 悬停高亮 · 点击节点看详情</div>
+<div id="panel"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ------------------------------------------------------------------
+  // Data
+  // ------------------------------------------------------------------
+  var GROUPS = {
+    root:    { name: '主题',        color: '#ffffff' },
+    arch:    { name: '三层架构',    color: '#60a5fa' },
+    tools:   { name: '8 个工具',    color: '#c084fc' },
+    methods: { name: '三大手段',    color: '#fb923c' },
+    design:  { name: '关键设计',    color: '#f472b6' },
+    why:     { name: '为什么这么绕', color: '#facc15' },
+    test:    { name: '实测',        color: '#2dd4bf' }
+  };
+
+  // p = parent id (null for root); leaves carry their description for the detail panel.
+  var NODES = [
+    { id: 'root', p: null, g: 'root', label: 'dsh-win-ui', r: 20,
+      desc: 'Windows 界面自动化插件。DSH Host 注册 8 个 win_* 工具；底层用 UI Automation 读控件树，再用 Win32 真实键鼠输入 / 窗口消息操作桌面程序。' },
+
+    { id: 'a', p: 'root', g: 'arch', label: '三层架构', r: 11,
+      desc: 'DSH Host 插件 → PowerShell 引擎 → Windows 系统。一次工具调用像流水线一样穿过这三层。' },
+    { id: 'a1', p: 'a', g: 'arch', label: 'DSH Host 插件 · index.js', r: 6,
+      desc: 'ctx.tools.register(...) 注册 8 个 ToolDefinition；校验参数；写 args.json、spawn powershell、读 result.json；timeoutMs / AbortSignal；output.render 给模型。' },
+    { id: 'a2', p: 'a', g: 'arch', label: 'PowerShell 引擎 · win-ui.ps1', r: 6,
+      desc: '按 action 分发；Windows PowerShell 5.1 + .NET UIAutomationClient（零依赖）；Add-Type 声明 P/Invoke；SetProcessDPIAware()；脚本存 UTF-8 BOM。' },
+    { id: 'a3', p: 'a', g: 'arch', label: 'Windows 系统', r: 6,
+      desc: 'UIA 控件树 · 真实键鼠输入队列 · 窗口消息。真正“干活的”是 Windows 本身。' },
+
+    { id: 'b', p: 'root', g: 'tools', label: '8 个工具', r: 11,
+      desc: '全部以 win_ 开头：只读 3 个，鼠标 1 个，键盘 2 个，文本/窗口 2 个。' },
+    { id: 'b1', p: 'b', g: 'tools', label: '只读三件套', r: 6,
+      desc: 'win_windows（列顶层窗口）· win_uia_tree（读 UI Automation 控件树）· win_get_text（读控件文本）' },
+    { id: 'b2', p: 'b', g: 'tools', label: 'win_click', r: 6,
+      desc: '真实鼠标点击：left / right / middle，clicks=2 双击；定位方式为控件条件（name / classNameContains / controlType / automationId …）或 x/y 坐标。' },
+    { id: 'b3', p: 'b', g: 'tools', label: 'win_keys / win_type_text', r: 6,
+      desc: 'win_keys：keybd_event 注入按键 / 组合键；win_type_text：剪贴板 + Ctrl+V 输入任意文本（含中文），之后尝试还原剪贴板。' },
+    { id: 'b4', p: 'b', g: 'tools', label: 'win_set_text / win_window', r: 6,
+      desc: 'win_set_text：原生 Edit 走 WM_SETTEXT / ValuePattern；win_window：activate / minimize / maximize / restore / close。' },
+
+    { id: 'c', p: 'root', g: 'methods', label: '三大手段', r: 11,
+      desc: '看（UIA）· 动（真实输入）· 传（窗口消息）。' },
+    { id: 'c1', p: 'c', g: 'methods', label: 'UIA 读树', r: 6,
+      desc: 'AutomationElement.FromHandle(hwnd) → FindAll(Descendants, TrueCondition) → 读 Name / ClassName / ControlType / BoundingRectangle。' },
+    { id: 'c2', p: 'c', g: 'methods', label: '真实输入注入', r: 6,
+      desc: '激活并校验 GetForegroundWindow == hwnd → SetCursorPos + mouse_event；keybd_event（MapVirtualKey 取扫描码）；剪贴板 + Ctrl+V。' },
+    { id: 'c3', p: 'c', g: 'methods', label: 'Win32 窗口消息', r: 6,
+      desc: 'SendMessageW(WM_SETTEXT 0x000C) 写 / SendMessageW(WM_GETTEXT 0x000D) 读；PostMessage(WM_CLOSE) + IsWindow；ShowWindow。' },
+
+    { id: 'd', p: 'root', g: 'design', label: '关键设计', r: 11,
+      desc: '这些细节是评审后补的：宁可报错，也不误点；说话要算数。' },
+    { id: 'd1', p: 'd', g: 'design', label: '定位条件强制', r: 6,
+      desc: '至少给一个真实条件（name / nameContains / classNameContains / controlType / automationId）；nth 不能单独使用；拒绝未知参数。' },
+    { id: 'd2', p: 'd', g: 'design', label: '激活 → 校验前台 → 重取矩形', r: 6,
+      desc: 'SetForegroundWindow 后用 GetForegroundWindow 核对 hwnd；切不到前台就报错并给出当前前台窗口；点击前重新取元素矩形。' },
+    { id: 'd3', p: 'd', g: 'design', label: 'close 验证 IsWindow', r: 6,
+      desc: 'PostMessage(WM_CLOSE) 后轮询约 4 秒，返回 closed；窗口仍存在说明可能弹了保存确认或被阻止。' },
+    { id: 'd4', p: 'd', g: 'design', label: 'matched / returned / truncated', r: 6,
+      desc: 'win_uia_tree 区分总匹配数、本次显示数、是否被 maxElements 截断。' },
+    { id: 'd5', p: 'd', g: 'design', label: 'type_text 不谎报', r: 6,
+      desc: '只报“已发 Ctrl+V”，要 win_get_text 验证；剪贴板还原失败会在结果里报告 clipboardRestored / warning。' },
+    { id: 'd6', p: 'd', g: 'design', label: '并发策略', r: 6,
+      desc: '只读工具 isConcurrencySafe: true；输入类 false，由 DSH 工具循环串行执行。' },
+
+    { id: 'e', p: 'root', g: 'why', label: '为什么这么绕', r: 11,
+      desc: '没有官方 API 时，只能老老实实走 Windows 的通用机制。' },
+    { id: 'e1', p: 'e', g: 'why', label: 'Chromium 要真实手势', r: 6,
+      desc: '程序化 InvokePattern.Invoke() 打开文件选择框会被无视 → SetCursorPos + mouse_event 物理点击。' },
+    { id: 'e2', p: 'e', g: 'why', label: 'SendKeys 中文不可靠', r: 6,
+      desc: '→ WM_SETTEXT 写原生 Edit，或剪贴板 + Ctrl+V。' },
+    { id: 'e3', p: 'e', g: 'why', label: 'GetWindowText 读不到', r: 6,
+      desc: 'GetWindowText 跨进程读不到控件文本 → SendMessageW(WM_GETTEXT 0x000D) 读回校验。' },
+    { id: 'e4', p: 'e', g: 'why', label: 'WinForms 是 Pane', r: 6,
+      desc: 'WinForms 等旧控件在 UIA 里常为 controlType=Pane、AutomationId 是数字 → 用 classNameContains 定位。' },
+    { id: 'e5', p: 'e', g: 'why', label: 'Ctrl+A 不通用', r: 6,
+      desc: 'WinForms TextBox 不支持 Ctrl+A → 用 win_set_text 置空，或 End + 多次 Backspace，并读回验证。' },
+
+    { id: 'f', p: 'root', g: 'test', label: '实测 · 打开浏览器', r: 11,
+      desc: '全程只调用刚装的 win_* 工具，没有用别的自动化库。' },
+    { id: 'f1', p: 'f', g: 'test', label: 'Edge 实测路径', r: 6,
+      desc: 'win_windows 找到 msedge hwnd → win_window activate → win_keys [Ctrl+T] → [Ctrl+L] → win_type_text https://example.com → [Enter]' },
+    { id: 'f2', p: 'f', g: 'test', label: '标题 → Example Domain', r: 6,
+      desc: 'win_windows 看到窗口标题变成 Example Domain；win_uia_tree 读到了网页正文的 Text 节点。' }
+  ];
+
+  // Cross links make it a network rather than a pure tree.
+  var CROSS = [
+    ['c1', 'b1'], ['c2', 'b2'], ['c3', 'b4'], ['d2', 'b2'], ['d6', 'b1'],
+    ['d5', 'b3'], ['e1', 'c2'], ['e2', 'b3'], ['e3', 'b4'], ['e4', 'c1'],
+    ['f1', 'b3'], ['a2', 'c3']
+  ];
+
+  var nodes = NODES.map(function (n) { return Object.assign({}, n, { x: 0, y: 0, z: 0 }); });
+  var byId = {};
+  nodes.forEach(function (n) { byId[n.id] = n; });
+
+  var links = [];
+  nodes.forEach(function (n) { if (n.p) links.push({ a: n.p, b: n.id, cross: false }); });
+  CROSS.forEach(function (pair) { links.push({ a: pair[0], b: pair[1], cross: true }); });
+
+  var adj = {};
+  nodes.forEach(function (n) { adj[n.id] = []; });
+  links.forEach(function (l) {
+    if (adj[l.a].indexOf(l.b) < 0) adj[l.a].push(l.b);
+    if (adj[l.b].indexOf(l.a) < 0) adj[l.b].push(l.a);
+  });
+
+  // ------------------------------------------------------------------
+  // Deterministic 3D layout: 6 branches on a sphere, leaves on rings.
+  // ------------------------------------------------------------------
+  function vsub(a, b) { return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; }
+  function vcross(a, b) { return { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }; }
+  function vnorm(v) { var l = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) || 1; return { x: v.x / l, y: v.y / l, z: v.z / l }; }
+
+  var branches = nodes.filter(function (n) { return n.p === 'root'; });
+  var R0 = 270;
+  branches.forEach(function (b, i) {
+    var az = i * Math.PI * 2 / branches.length + 0.32;
+    var el = (i % 2 === 0 ? 0.46 : -0.46);
+    var ce = Math.cos(el);
+    var d = { x: Math.cos(az) * ce, y: Math.sin(el), z: Math.sin(az) * ce };
+    b.x = d.x * R0; b.y = d.y * R0; b.z = d.z * R0;
+
+    var up = Math.abs(d.y) > 0.95 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 1, z: 0 };
+    var u = vnorm(vcross(up, d));
+    var v = vnorm(vcross(d, u));
+    var kids = nodes.filter(function (n) { return n.p === b.id; });
+    kids.forEach(function (k, j) {
+      var ang = j * Math.PI * 2 / kids.length + i * 0.7;
+      var ring = 68 + 9 * kids.length;
+      var out = 120 + (j % 2) * 24;
+      var ux = Math.cos(ang) * ring, vx = Math.sin(ang) * ring;
+      k.x = b.x + d.x * out + u.x * ux + v.x * vx;
+      k.y = b.y + d.y * out + u.y * ux + v.y * vx;
+      k.z = b.z + d.z * out + u.z * ux + v.z * vx;
+    });
+  });
+
+  // a little collision relaxation so nodes breathe
+  for (var it = 0; it < 40; it++) {
+    for (var i = 0; i < nodes.length; i++) {
+      for (var j = i + 1; j < nodes.length; j++) {
+        var a = nodes[i], b = nodes[j];
+        var dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        var d2 = dx * dx + dy * dy + dz * dz;
+        var minD = (a.r + b.r) * 3.0 + 30;
+        if (d2 < minD * minD && d2 > 1e-6) {
+          var dd = Math.sqrt(d2), push = (minD - dd) / dd * 0.5;
+          a.x -= dx * push; a.y -= dy * push; a.z -= dz * push;
+          b.x += dx * push; b.y += dy * push; b.z += dz * push;
+        }
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Canvas + camera
+  // ------------------------------------------------------------------
+  var canvas = document.getElementById('stage');
+  var ctx = canvas.getContext('2d');
+  var W = 0, H = 0, DPR = 1;
+  var FOCAL = 1350;
+  var HOME = { yaw: 0.62, pitch: -0.32, dist: 1220 };
+  var yaw = HOME.yaw, pitch = HOME.pitch, dist = HOME.dist;
+  var autoRotate = true;
+  var selectedId = null, hoverId = null;
+  var dragging = false, lastX = 0, lastY = 0, moved = 0;
+  var projected = {};
+  var lastTime = performance.now();
+
+  function resize() {
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    FOCAL = 1350 * Math.max(0.8, Math.min(1.35, Math.min(W, H) / 900));
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function hexToRgb(hex) {
+    var h = hex.replace('#', '');
+    if (h.length === 3) h = h.split('').map(function (c) { return c + c; }).join('');
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  function rgba(hex, a) { var c = hexToRgb(hex); return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')'; }
+
+  function project() {
+    var cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    var cx = W / 2, cyy = H / 2 + 6;
+    projected = {};
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      var x1 = n.x * cy + n.z * sy;
+      var z1 = -n.x * sy + n.z * cy;
+      var y2 = n.y * cp - z1 * sp;
+      var z2 = n.y * sp + z1 * cp;
+      var camZ = dist - z2;
+      var k = FOCAL / Math.max(80, camZ);
+      projected[n.id] = { x: cx + x1 * k, y: cyy - y2 * k, k: k, camZ: camZ, r: Math.max(2, n.r * k) };
+    }
+  }
+
+  function pickNode(mx, my) {
+    var best = null, bestD = 1e9;
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i], p = projected[n.id];
+      if (!p) continue;
+      var dx = mx - p.x, dy = my - p.y;
+      if (dx * dx + dy * dy <= Math.pow(Math.max(10, p.r + 7), 2) && p.camZ < bestD) { bestD = p.camZ; best = n.id; }
+    }
+    return best;
+  }
+
+  function roundRect(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function labelMetrics(n, p) {
+    var rootNode = n.p === null;
+    var fs = rootNode ? 22 : (n.r > 8 ? Math.max(13, 15 * p.k) : Math.max(11, 12.6 * p.k));
+    var weight = rootNode ? '700 ' : (n.r > 8 ? '600 ' : '400 ');
+    return { fs: fs, root: rootNode, ly: p.y + p.r + (rootNode ? 10 : 5),
+      font: weight + fs.toFixed(1) + 'px "Microsoft YaHei","PingFang SC",system-ui,sans-serif' };
+  }
+
+  function draw() {
+    // background: deep navy radial glow
+    var bg = ctx.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, Math.max(W, H) * 0.75);
+    bg.addColorStop(0, '#0d1b35');
+    bg.addColorStop(0.55, '#081124');
+    bg.addColorStop(1, '#04070f');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    project();
+    var focus = selectedId || hoverId;
+    var forced = {};
+    for (var fi = 0; fi < nodes.length; fi++) {
+      var fn = nodes[fi];
+      if (fn.p === null || fn.p === 'root' || (focus && (fn.id === focus || (adj[focus] && adj[focus].indexOf(fn.id) >= 0)))) forced[fn.id] = true;
+    }
+
+    // ---- links ----
+    ctx.lineCap = 'round';
+    for (var i = 0; i < links.length; i++) {
+      var l = links[i];
+      var pa = projected[l.a], pb = projected[l.b];
+      if (!pa || !pb) continue;
+      var active = focus && (l.a === focus || l.b === focus);
+      var base = l.cross ? 0.16 : 0.36;
+      var alpha = focus ? (active ? (l.cross ? 0.8 : 0.95) : 0.045) : base;
+      var depthDim = Math.max(0.35, Math.min(1, 1300 / ((pa.camZ + pb.camZ) / 2)));
+      ctx.globalAlpha = alpha * (focus ? 1 : 0.85);
+      ctx.strokeStyle = active ? '#e2e8f0' : '#8ea3c0';
+      ctx.lineWidth = active ? 2 : 1.1;
+      if (l.cross) ctx.setLineDash([5, 6]); else ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(pa.x, pa.y);
+      // slight quadratic bow for non-tree edges
+      if (l.cross) {
+        var mx = (pa.x + pb.x) / 2 + (pa.y - pb.y) * 0.06;
+        var my = (pa.y + pb.y) / 2 + (pb.x - pa.x) * 0.06;
+        ctx.quadraticCurveTo(mx, my, pb.x, pb.y);
+      } else {
+        ctx.lineTo(pb.x, pb.y);
+      }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+
+    // ---- nodes: far to near ----
+    var order = nodes.slice().sort(function (a, b) { return projected[b.id].camZ - projected[a.id].camZ; });
+    var placedLabels = [];
+    for (var fi2 = 0; fi2 < nodes.length; fi2++) {
+      var fnn = nodes[fi2];
+      if (!forced[fnn.id]) continue;
+      var fp = projected[fnn.id], fm = labelMetrics(fnn, fp);
+      ctx.font = fm.font;
+      var ftw = ctx.measureText(fnn.label).width;
+      placedLabels.push({ x: fp.x - ftw / 2 - 3, y: fm.ly - 2, w: ftw + 6, h: fm.fs + 6 });
+    }
+    for (var oi = 0; oi < order.length; oi++) {
+      var n = order[oi], p = projected[n.id];
+      var color = GROUPS[n.g].color;
+      var related = !focus || n.id === focus || (adj[focus] && adj[focus].indexOf(n.id) >= 0);
+      var alpha = related ? 1 : 0.16;
+      var depthFade = Math.max(0.45, Math.min(1, 1400 / p.camZ));
+
+      // halo
+      if (n.id === focus || n.id === selectedId) {
+        var rr = p.r + 9;
+        var g = ctx.createRadialGradient(p.x, p.y, p.r * 0.4, p.x, p.y, rr + 12);
+        g.addColorStop(0, rgba(color, 0.42));
+        g.addColorStop(1, rgba(color, 0));
+        ctx.globalAlpha = related ? 1 : 0.3;
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(p.x, p.y, rr + 12, 0, Math.PI * 2); ctx.fill();
+      }
+
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+
+      if (n.id === selectedId) {
+        ctx.lineWidth = 2.6; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+      } else if (n.id === hoverId) {
+        ctx.lineWidth = 2; ctx.strokeStyle = rgba('#ffffff', 0.9); ctx.stroke();
+      } else if (n.p === null) {
+        ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(125,211,252,0.9)'; ctx.stroke();
+      }
+
+      // label
+      if (focus && !forced[n.id]) continue;
+      var lm = labelMetrics(n, p);
+      var rootNode = lm.root;
+      ctx.font = lm.font;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      var ly = lm.ly;
+      if (!forced[n.id]) {
+        var tw = ctx.measureText(n.label).width;
+        var boxL = { x: p.x - tw / 2 - 3, y: ly - 2, w: tw + 6, h: lm.fs + 6 };
+        var hidden = false;
+        for (var bi = 0; bi < placedLabels.length; bi++) {
+          var b2 = placedLabels[bi];
+          if (!(boxL.x > b2.x + b2.w || boxL.x + boxL.w < b2.x || boxL.y > b2.y + b2.h || boxL.y + boxL.h < b2.y)) { hidden = true; break; }
+        }
+        if (hidden) continue;
+        placedLabels.push(boxL);
+      }
+      ctx.globalAlpha = alpha * depthFade;
+      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = 'rgba(4,7,15,0.86)';
+      ctx.lineJoin = 'round';
+      ctx.strokeText(n.label, p.x, ly);
+      ctx.fillStyle = n.id === selectedId ? '#ffffff' : (rootNode ? '#e0f2fe' : rgba(color, 0.96));
+      ctx.fillText(n.label, p.x, ly);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function frame(now) {
+    var dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    if (autoRotate && !dragging && !selectedId) yaw += dt * 0.11;
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  // ------------------------------------------------------------------
+  // Interaction
+  // ------------------------------------------------------------------
+  canvas.addEventListener('pointerdown', function (e) {
+    dragging = true; moved = 0; lastX = e.clientX; lastY = e.clientY;
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    canvas.classList.add('dragging');
+  });
+  canvas.addEventListener('pointermove', function (e) {
+    if (dragging) {
+      var dx = e.clientX - lastX, dy = e.clientY - lastY;
+      moved += Math.abs(dx) + Math.abs(dy);
+      yaw += dx * 0.0062;
+      pitch += dy * 0.0062;
+      if (pitch > 1.45) pitch = 1.45;
+      if (pitch < -1.45) pitch = -1.45;
+      lastX = e.clientX; lastY = e.clientY;
+    } else {
+      var id = pickNode(e.clientX, e.clientY);
+      if (id !== hoverId) { hoverId = id; canvas.style.cursor = id ? 'pointer' : 'grab'; }
+    }
+  });
+  function endDrag(e) {
+    if (!dragging) return;
+    dragging = false;
+    canvas.classList.remove('dragging');
+    try { canvas.releasePointerCapture(e.pointerId); } catch (err) {}
+    if (moved < 6) {
+      var id = pickNode(e.clientX, e.clientY);
+      selectNode(id);
+    }
+  }
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', function () { dragging = false; canvas.classList.remove('dragging'); });
+  canvas.addEventListener('pointerleave', function () { if (!dragging) { hoverId = null; canvas.style.cursor = 'grab'; } });
+  canvas.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    dist *= Math.exp(e.deltaY * 0.0011);
+    if (dist < 480) dist = 480;
+    if (dist > 2600) dist = 2600;
+  }, { passive: false });
+
+  // ------------------------------------------------------------------
+  // Detail panel
+  // ------------------------------------------------------------------
+  var panel = document.getElementById('panel');
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function selectNode(id) {
+    selectedId = id;
+    if (!id) { panel.classList.remove('show'); panel.innerHTML = ''; return; }
+    var n = byId[id], color = GROUPS[n.g].color;
+    var chips = adj[id].map(function (nb) {
+      var m = byId[nb];
+      return '<button data-id="' + esc(nb) + '"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;background:' + GROUPS[m.g].color + '"></span>' + esc(m.label) + '</button>';
+    }).join('');
+    panel.innerHTML =
+      '<button class="close" title="关闭">×</button>' +
+      '<div class="grp"><span class="dot" style="background:' + color + '"></span>' + esc(GROUPS[n.g].name) + '</div>' +
+      '<h2>' + esc(n.label) + '</h2>' +
+      '<p>' + esc(n.desc) + '</p>' +
+      '<h3>关联节点（' + adj[id].length + '）</h3>' +
+      '<div class="chips">' + (chips || '<span style="color:#64748b;font-size:12px">无</span>') + '</div>';
+    panel.classList.add('show');
+    panel.querySelector('.close').addEventListener('click', function () { selectNode(null); });
+    Array.prototype.forEach.call(panel.querySelectorAll('.chips button'), function (btn) {
+      btn.addEventListener('click', function () { selectNode(btn.getAttribute('data-id')); });
+    });
+  }
+
+  // legend
+  var legend = document.getElementById('legend');
+  Object.keys(GROUPS).forEach(function (key) {
+    if (key === 'root') return;
+    var span = document.createElement('span');
+    span.innerHTML = '<i style="background:' + GROUPS[key].color + '"></i>' + GROUPS[key].name;
+    legend.appendChild(span);
+  });
+
+  // toolbar
+  var btnAuto = document.getElementById('btnAuto');
+  var btnReset = document.getElementById('btnReset');
+  function syncAuto() { btnAuto.textContent = autoRotate ? '⏸ 暂停旋转' : '▶ 自动旋转'; }
+  btnAuto.addEventListener('click', function (e) { e.stopPropagation(); autoRotate = !autoRotate; syncAuto(); });
+  btnReset.addEventListener('click', function () { yaw = HOME.yaw; pitch = HOME.pitch; dist = HOME.dist; selectNode(null); });
+  window.addEventListener('keydown', function (e) {
+    if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); autoRotate = !autoRotate; syncAuto(); }
+    if (e.key === 'r' || e.key === 'R') { yaw = HOME.yaw; pitch = HOME.pitch; dist = HOME.dist; selectNode(null); }
+    if (e.key === 'Escape') selectNode(null);
+  });
+
+  syncAuto();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

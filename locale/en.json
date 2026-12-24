@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Windows UI automation",
+    "description": "Gives agents tools to drive any Windows desktop app that has no API: list top-level windows; read a window's UI Automation control tree; click controls with the real system mouse; activate, minimize, maximize, restore or close windows; set or read control text; send key chords; paste arbitrary text via the clipboard. Actions take over the foreground and cursor briefly — do not call them while you are using the computer. A paste is not verified: read the control back with win_get_text. Pasting briefly overwrites the clipboard and tries to restore text. Works only on Windows with Windows PowerShell; no OCR or image matching — controls must be exposed through UI Automation."
+  }
+}

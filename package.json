@@ -1,0 +1,52 @@
+{
+  "name": "dsh-win-ui",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Windows UI automation for DeepSeek Harness: inspect windows and controls through UI Automation, then click, focus, and type with real Win32 input or window messages.",
+  "type": "module",
+  "main": "index.js",
+  "author": "LiuYIYang",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "windows",
+    "ui-automation",
+    "uia",
+    "win32",
+    "gui-automation"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "scripts/win-ui.ps1",
+    "locale/*.json",
+    "docs",
+    "tests",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "icon.svg"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.3"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/L40404/dsh-win-ui.git"
+  },
+  "bugs": {
+    "url": "https://github.com/L40404/dsh-win-ui/issues"
+  },
+  "homepage": "https://github.com/L40404/dsh-win-ui#readme",
+  "license": "MIT"
+}

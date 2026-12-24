@@ -1,0 +1,5 @@
+# Windows desktop UI automation tools (UI Automation tree + Win32 input/message injection).
+- insert:
+    - id: win-ui
+      name: 'dsh-win-ui'
+      config: {}

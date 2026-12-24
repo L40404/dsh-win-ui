@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Windows 界面自动化",
+    "description": "给智能体一套操作任意 Windows 桌面程序的工具：枚举顶层窗口、读取窗口的 UI Automation 控件树，然后点击控件、切换窗口状态、设置或读取控件文本、发送快捷键、粘贴任意文本。基于真实系统鼠标键盘与 Win32 窗口消息，运行时短暂抢占前台和鼠标——不要在你自己操作电脑时调用。仅支持 Windows（需要 Windows PowerShell）；不做图像识别，控件必须能被 UI Automation 看到。"
+  }
+}
